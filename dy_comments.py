@@ -1,0 +1,360 @@
+#!/usr/bin/env python3
+"""抖音视频评论批量导出：给一条或多条视频链接（分享口令也行），评论（可带楼中楼回复）存成 CSV，可选 JSON。
+Export Douyin video comments (and replies) in bulk to CSV, optionally JSON.
+
+    python3 dy_comments.py https://www.douyin.com/video/7694940173372575014       # 默认 5 页，约 100 条
+    python3 dy_comments.py "7.69 复制打开抖音，看看…… https://v.douyin.com/xxxx/" --replies   # 分享口令原样粘贴
+    python3 dy_comments.py --file videos.txt --pages 10 --replies --json          # 一行一条视频，批量导出
+
+Python 3.9+，只用标准库。Key 从环境变量 DATAXAPI_API_KEY 读，或同目录的 .env。
+没有 Key 时只打印这次要拉多少页、预计花多少、去哪领试用，不调用收费接口。
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import os
+import re
+import sys
+import time
+import uuid
+from datetime import datetime, timedelta, timezone
+from decimal import ROUND_CEILING, Decimal
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+API = "https://api.dataxapi.com/v1/"
+SOURCE = "gh-douyin-comments-export"
+SITE = "https://dataxapi.com"
+SIGN_UP = f"{SITE}/zh/signin/?ref={SOURCE}&button={SOURCE}"
+HERE = Path(__file__).resolve().parent
+COMMENTS = "douyin.videos.comments.list"
+REPLIES = "douyin.comments.replies.list"
+PER_PAGE = 20  # 一页最多 20 条
+FALLBACK_PRICE = Decimal("0.002")  # 只在读不到公开价目时用
+VIDEO_ID = re.compile(r"\d{15,21}")
+IN_LINK = re.compile(r"(?:douyin\.com/(?:video|note)/|modal_id=|iesdouyin\.com/share/video/)(\d{15,21})")
+FATAL = {"unauthorized", "forbidden", "insufficient_balance", "max_price_exceeded", "key_disabled"}
+BEIJING = timezone(timedelta(hours=8))
+
+
+class Stop(Exception):
+    """这一个视频没拉完；已拿到的照样存下。"""
+
+
+class Fatal(Exception):
+    """Key、余额这类问题，后面的视频也拉不了。"""
+
+
+class Budget(Exception):
+    """再拉一页就超过 --max-spend。"""
+
+
+def load_env(path: Path) -> None:
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        name, sep, value = line.strip().partition("=")
+        if sep and name and not name.startswith("#"):
+            os.environ.setdefault(name.strip(), value.strip().strip('"').strip("'"))
+
+
+def price_of(capability: str) -> tuple[Decimal, bool]:
+    """公开价目里的现价（免费，不用 Key）。读不到时用默认价，并说明。"""
+    try:
+        request = Request(f"{API}catalog/capabilities/{capability}", headers={"User-Agent": SOURCE})
+        with urlopen(request, timeout=20) as response:
+            body = json.load(response)
+        return Decimal(str(body["data"]["capability"]["pricing"]["price"])), True
+    except (OSError, ValueError, KeyError, TypeError):
+        return FALLBACK_PRICE, False
+
+
+class Api:
+    def __init__(self, key: str, max_spend: Decimal, prices: dict[str, Decimal]):
+        self.key, self.max_spend, self.prices = key, max_spend, prices
+        self.calls: list[dict] = []
+
+    @property
+    def charged(self) -> Decimal:
+        return sum((Decimal(str(c.get("charged") or 0)) for c in self.calls), Decimal(0))
+
+    def call(self, capability: str, **params) -> dict:
+        price = self.prices[capability]
+        if self.charged + price > self.max_spend:
+            raise Budget(f"再拉一页就超过 --max-spend {usd(self.max_spend)}")
+        params = {k: v for k, v in params.items() if v not in (None, "")}
+        request = Request(
+            API + capability.replace(".", "/") + "?" + urlencode({**params, "view": "full"}),
+            headers={
+                "Authorization": f"Bearer {self.key}",
+                "X-Source": SOURCE,
+                "User-Agent": SOURCE,
+                "Idempotency-Key": str(uuid.uuid4()),  # 同一页重试时带同一个，不会扣两次
+                "X-Max-Price": str(price),
+            },
+        )
+        record = {"capability": capability, "params": params}
+        for attempt in (1, 2):
+            if self.calls or attempt == 2:
+                time.sleep(1.1)  # 试用 Key 每秒 1 次
+            try:
+                with urlopen(request, timeout=120) as response:
+                    body = json.load(response)
+                billing = body.get("meta", {}).get("billing") or {}
+                record.update(request_id=body.get("request_id"), charged=billing.get("amount") or "0")
+                self.calls.append(record)
+                return body
+            except HTTPError as error:
+                try:
+                    answer = json.load(error)
+                except ValueError:
+                    answer = {}
+                if attempt == 1 and (answer.get("retry") in ("yes", "once", "same_key") or (not answer and error.code in (429, 500, 502, 503, 504))):
+                    time.sleep(min(int(answer.get("retry_after_seconds") or 3), 30))
+                    continue
+                record.update(request_id=answer.get("request_id"), status=answer.get("code") or f"http_{error.code}",
+                              charged=answer.get("amount") if answer.get("charged") else "0")
+                self.calls.append(record)
+                message = answer.get("message_zh") or answer.get("message") or f"HTTP {error.code}"
+                if answer.get("problems"):
+                    message += "：" + "；".join(answer["problems"])
+                if answer.get("code") == "insufficient_balance":
+                    message += f"。充值：{answer.get('top_up_url') or SITE + '/zh/console/?ref=' + SOURCE}"
+                if answer.get("code") in FATAL or error.code in (401, 402, 403):
+                    raise Fatal(message) from error
+                raise Stop(message) from error
+            except (URLError, OSError) as error:
+                if attempt == 1:
+                    continue
+                record.update(status="unreachable", charged="0")
+                self.calls.append(record)
+                raise Stop(f"连不上接口（{error}）") from error
+        raise AssertionError
+
+
+# ---------- 输出 ----------
+
+def usd(amount: Decimal) -> str:
+    text = f"{amount:.4f}".rstrip("0")
+    whole, _, frac = text.partition(".")
+    return f"${whole}.{frac.ljust(2, '0')}"
+
+
+def cell(value) -> str:
+    """CSV 单元格；表格软件会当公式执行的内容前面加一个 '，按文字存。"""
+    if value is None:
+        return ""
+    text = str(value)
+    return "'" + text if text[:1] in ("=", "+", "-", "@") and not re.fullmatch(r"-?\d+(\.\d+)?", text) else text
+
+
+def beijing(utc: str | None) -> str:
+    if not utc:
+        return ""
+    try:
+        return datetime.fromisoformat(utc.replace("Z", "+00:00")).astimezone(BEIJING).strftime("%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return ""
+
+
+
+
+COLUMNS = ["video_id", "type", "comment_id", "reply_to", "published_at_beijing", "published_at_utc",
+           "author_name", "author_id", "text", "likes", "replies", "ip_location"]
+
+
+def row(item: dict, kind: str, video_id: str | None) -> dict:
+    author, metrics, ext = item.get("author") or {}, item.get("metrics") or {}, item.get("ext") or {}
+    return {
+        "video_id": item.get("post_id") or video_id, "type": kind, "comment_id": item.get("id"),
+        "reply_to": item.get("parent_id") or "", "published_at_beijing": beijing(item.get("published_at")),
+        "published_at_utc": item.get("published_at"), "author_name": author.get("name"), "author_id": author.get("id"),
+        "text": item.get("text"), "likes": metrics.get("likes"),
+        "replies": metrics.get("comments") if kind == "comment" else "", "ip_location": ext.get("ip_location"),
+    }
+
+
+def save(name: str, rows: list[dict], raw: dict, out: Path, as_json: bool) -> list[Path]:
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"{name}.csv"
+    with path.open("w", encoding="utf-8-sig", newline="") as file:  # 带 BOM，Excel 直接打开中文不乱码
+        writer = csv.writer(file)
+        writer.writerow(COLUMNS)
+        for r in rows:
+            writer.writerow([cell(r.get(c)) for c in COLUMNS])
+    written = [path]
+    if as_json:
+        path = out / f"{name}.json"
+        path.write_text(json.dumps(raw, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        written.append(path)
+    return written
+
+
+# ---------- 拉一条视频 ----------
+
+def export(api: Api, video: dict, args) -> tuple[list[dict], dict, str | None]:
+    rows: list[dict] = []
+    raw: dict = {"input": video["label"], "comments": [], "replies": {}}
+    stopped = None
+    video_id = video["params"].get("id")
+    try:
+        cursor, page = None, 0
+        while args.all or page < args.pages:
+            page += 1
+            body = api.call(COMMENTS, cursor=cursor, **video["params"])
+            items = body["data"]["items"]
+            raw["comments"] += items
+            video_id = video_id or next((i.get("post_id") for i in items if i.get("post_id")), None)
+            info = body.get("page") or {}
+            print(f"  评论第 {page} 页：{len(items)} 条，扣费 {usd(Decimal(str(body['meta']['billing']['amount'])))}")
+            if page == 1 and not items:
+                print("  没有评论（也可能是链接不对、视频已删除）")
+            for item in items:
+                rows.append(row(item, "comment", video_id))
+                if args.replies and (item.get("metrics") or {}).get("comments") and video_id:
+                    rows += replies_of(api, video_id, item, args, raw)
+            cursor = info.get("next_cursor")
+            if not info.get("has_more") or not cursor:
+                break
+    except Budget as reason:
+        stopped = f"{reason}，停在这里"
+    except Stop as reason:
+        stopped = str(reason)
+    raw["video_id"] = video_id
+    return rows, raw, stopped
+
+
+def replies_of(api: Api, video_id: str, comment: dict, args, raw: dict) -> list[dict]:
+    found: list[dict] = []
+    cursor = None
+    for _ in range(args.reply_pages):
+        try:
+            body = api.call(REPLIES, id=comment["id"], post_id=video_id, cursor=cursor)
+        except Stop as reason:
+            print(f"    回复 {comment['id']} 没拉到：{reason}", file=sys.stderr)
+            break
+        items = body["data"]["items"]
+        raw["replies"].setdefault(comment["id"], []).extend(items)
+        found += [row(item, "reply", video_id) for item in items]
+        info = body.get("page") or {}
+        cursor = info.get("next_cursor")
+        if not info.get("has_more") or not cursor:
+            break
+    print(f"    回复 {comment['id']}：{len(found)} 条")
+    return found
+
+
+# ---------- 没有 Key：预览 ----------
+
+def preview(videos: list[dict], args, prices: dict[str, Decimal], live: bool, reason: str) -> None:
+    price = prices[COMMENTS]
+    print(reason + "\n")
+    print(f"现价：评论每页 {usd(price)}，回复每页 {usd(prices[REPLIES])}（{'刚从公开价目读到' if live else '没读到公开价目，按默认价算'}；出错和超时不收费）")
+    for video in videos:
+        if args.all:
+            print(f"  {video['label']}：拉到最后一页，最多花到 --max-spend {usd(args.max_spend)} 为止")
+        else:
+            print(f"  {video['label']}：评论 {args.pages} 页（一页最多 {PER_PAGE} 条），最多 {usd(price * args.pages)}")
+    if not args.all:
+        print(f"  {len(videos)} 条视频，评论合计最多 {usd(price * args.pages * len(videos))}")
+    if args.replies:
+        print(f"  另加回复：每条有回复的评论再拉最多 {args.reply_pages} 页，每页 {usd(prices[REPLIES])}；拿到评论才知道有几条有回复")
+    print(f"  整次运行不会超过 --max-spend {usd(args.max_spend)}")
+    thousand = (Decimal(1000) / PER_PAGE).to_integral_value(rounding=ROUND_CEILING) * price
+    print(f"\n导出 1,000 条评论大约 {usd(thousand)}（一页约 20 条，{int(1000 / PER_PAGE)} 页）")
+    sample = HERE / "examples" / "7719835639939894554.csv"
+    if sample.exists():
+        with sample.open(encoding="utf-8-sig", newline="") as file:
+            first = next(csv.DictReader(file), None)
+        if first:
+            print("\n真实输出的一行（examples/7719835639939894554.csv，评论者名字和编号已替换）：")
+            for column in ("published_at_beijing", "author_name", "text", "likes", "replies", "ip_location"):
+                print(f"  {column:<21} {first.get(column, '')}")
+    print(f"\n领 Key（注册可免费试用，不用绑卡）：{SIGN_UP}")
+    print("然后 export DATAXAPI_API_KEY=...（或写进 .env），再跑一次同样的命令。")
+
+
+def videos_from(args, parser) -> list[dict]:
+    given = list(args.videos)
+    if args.file:
+        given += [line.strip() for line in Path(args.file).read_text(encoding="utf-8").splitlines() if line.strip() and not line.startswith("#")]
+    if not given:
+        parser.error("给一条视频链接、分享口令或视频编号，或用 --file 给一个列表")
+    found, seen = [], set()
+    for text in given:
+        text = text.strip()
+        if VIDEO_ID.fullmatch(text):
+            video = {"label": text, "params": {"id": text}}
+        elif IN_LINK.search(text):
+            video_id = IN_LINK.search(text).group(1)
+            video = {"label": video_id, "params": {"id": video_id}}
+        elif "douyin.com" in text:
+            video = {"label": text if len(text) <= 60 else text[:57] + "...", "params": {"url": text}}
+        else:
+            print(f"跳过 {text}：看不出是哪条抖音视频（给视频链接、分享口令或一串数字的视频编号）", file=sys.stderr)
+            continue
+        key = json.dumps(video["params"], sort_keys=True)
+        if key not in seen:
+            seen.add(key)
+            found.append(video)
+    if not found:
+        parser.error("没有可用的视频")
+    return found
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="抖音视频评论批量导出成 CSV（可带回复、可另存 JSON）/ Export Douyin video comments to CSV.")
+    parser.add_argument("videos", nargs="*", help="视频链接、分享口令或视频编号，可以给多个")
+    parser.add_argument("--file", help="一行一条视频的文本文件")
+    parser.add_argument("--pages", type=int, default=5, help="每条视频拉几页评论，一页最多 20 条（默认 5）")
+    parser.add_argument("--all", action="store_true", help="拉到最后一页（受 --max-spend 限制）")
+    parser.add_argument("--replies", action="store_true", help="同时拉楼中楼回复（每条有回复的评论另算页数）")
+    parser.add_argument("--reply-pages", type=int, default=1, help="每条评论拉几页回复（默认 1，最多 20 条）")
+    parser.add_argument("--max-spend", type=Decimal, default=Decimal("0.50"), help="整次运行最多花多少美元（默认 0.50）")
+    parser.add_argument("--json", action="store_true", help="另存一份接口原样的 JSON")
+    parser.add_argument("--out", type=Path, default=Path("out"), help="输出目录（默认 out）")
+    parser.add_argument("--dry-run", action="store_true", help="有 Key 也只看计划和花费，不调用")
+    args = parser.parse_args()
+    if args.pages < 1 or args.reply_pages < 1 or args.max_spend <= 0:
+        parser.error("--pages、--reply-pages 至少 1，--max-spend 要大于 0")
+    videos = videos_from(args, parser)
+
+    load_env(HERE / ".env")
+    key = os.environ.get("DATAXAPI_API_KEY", "").strip()
+    found = {c: price_of(c) for c in (COMMENTS, REPLIES)}
+    prices = {c: p for c, (p, _) in found.items()}
+    live = all(ok for _, ok in found.values())
+    if not key or args.dry_run:
+        preview(videos, args, prices, live, "--dry-run：没有调用收费接口。" if key else "没有设置 DATAXAPI_API_KEY，这次只看计划，没有调用收费接口。")
+        return 0
+
+    api = Api(key, args.max_spend, prices)
+    failed = 0
+    for n, video in enumerate(videos, 1):
+        print(f"[{n}/{len(videos)}] {video['label']}")
+        try:
+            rows, raw, stopped = export(api, video, args)
+        except Fatal as reason:
+            print(f"停下：{reason}", file=sys.stderr)
+            failed += 1
+            break
+        if stopped:
+            print(f"  没拉完：{stopped}", file=sys.stderr)
+            failed += 1
+        if rows:
+            comments = sum(1 for r in rows if r["type"] == "comment")
+            paths = save(raw.get("video_id") or f"video-{n}", rows, raw, args.out, args.json)
+            print(f"  评论 {comments} 条，回复 {len(rows) - comments} 条，存到 {', '.join(str(p) for p in paths)}")
+        if stopped and stopped.startswith("再拉一页"):
+            break
+    print(f"调用 {len(api.calls)} 次，共扣费 {usd(api.charged)}。出错和超时不收费。")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
