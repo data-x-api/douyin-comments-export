@@ -124,8 +124,6 @@ claude mcp add --transport http dataxapi "https://api.dataxapi.com/mcp?ch=gh-dou
 
 **能导出全部评论吗？** 加 `--all` 一页页拉到最后，评论很多时把 `--max-spend` 调大。
 
-**为什么一条视频什么都没导出？** 没有评论的视频、删掉的视频、填错的链接都会拿到空结果，先在浏览器里打开链接看一眼。
-
 ## English
 
 **How do I export Douyin comments in bulk?** Give `dy_comments.py` one or more video links, the share text copied from the app, or video IDs. It saves the comments, and with `--replies` the replies under them, to a CSV per video that opens in Excel, with each commenter's IP region; JSON too with `--json`. No Douyin login, no cookies, no browser: one Python file, standard library only. You pay per page: up to 20 comments a page at $0.002 a page (prices of 16 December 2026; the script reads the live price before it runs), so **1,000 comments cost about $0.10**. Errors and timeouts are not charged.
