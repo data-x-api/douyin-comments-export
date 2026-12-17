@@ -2,7 +2,7 @@
 
 抖音视频评论批量导出：把一条或多条视频链接（App 里复制的分享口令原样粘贴也行）交给 `dy_comments.py`，评论（加 `--replies` 连楼中楼回复一起）存成 Excel 能直接打开的 CSV，带评论者 IP 属地，要的话再存一份 JSON。**不用登录抖音，不用 Cookie，不用开浏览器**，一个 Python 文件、只用标准库。按页付费：一页最多 20 条，每页 $0.002（2026-12-16 的价目，脚本每次运行前会读现价），**导出 1,000 条评论大约 $0.10**；出错和超时不收费。数据来自 [DataXAPI](https://dataxapi.com/zh/?ref=gh-douyin-comments-export) 的接口。
 
-[注册领 Key（可免费试用）](https://dataxapi.com/zh/signin/?ref=gh-douyin-comments-export&button=gh-douyin-comments-export) · [评论接口说明](https://dataxapi.com/zh/apis/douyin/videos/comments/list/?ref=gh-douyin-comments-export) · [回复接口说明](https://dataxapi.com/zh/apis/douyin/comments/replies/list/?ref=gh-douyin-comments-export) · [English](#english)
+[不装也能用：网页版免费试导](https://dataxapi.com/zh/tools/douyin-comment-export/?ref=gh-douyin-comments-export) · [注册领 Key（可免费试用）](https://dataxapi.com/zh/signin/?ref=gh-douyin-comments-export&button=gh-douyin-comments-export) · [评论接口说明](https://dataxapi.com/zh/apis/douyin/videos/comments/list/?ref=gh-douyin-comments-export) · [回复接口说明](https://dataxapi.com/zh/apis/douyin/comments/replies/list/?ref=gh-douyin-comments-export) · [English](#english)
 
 ## 安装
 
@@ -133,7 +133,7 @@ git clone https://github.com/data-x-api/douyin-comments-export && cd douyin-comm
 python3 dy_comments.py "https://www.douyin.com/video/<id>" "<another link>" --pages 10 --replies --json
 ```
 
-Without a key it prints how many pages it would fetch, the most it could cost and where to get a key, and calls nothing. Columns: video ID, `comment`/`reply`, ID, what it replies to, time (Beijing and UTC), commenter name and ID, text, likes, reply count, IP region. [Get a key (free trial)](https://dataxapi.com/signin/?ref=gh-douyin-comments-export&button=gh-douyin-comments-export) · [Endpoint docs](https://dataxapi.com/apis/douyin/videos/comments/list/?ref=gh-douyin-comments-export)
+Without a key it prints how many pages it would fetch, the most it could cost and where to get a key, and calls nothing. Columns: video ID, `comment`/`reply`, ID, what it replies to, time (Beijing and UTC), commenter name and ID, text, likes, reply count, IP region. [Try it in the browser, no install](https://dataxapi.com/tools/douyin-comment-export/?ref=gh-douyin-comments-export) · [Get a key (free trial)](https://dataxapi.com/signin/?ref=gh-douyin-comments-export&button=gh-douyin-comments-export) · [Endpoint docs](https://dataxapi.com/apis/douyin/videos/comments/list/?ref=gh-douyin-comments-export)
 
 ## 说明
 
