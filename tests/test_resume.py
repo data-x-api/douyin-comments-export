@@ -14,6 +14,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import dy_comments as app
 
 
+class Terminal(io.StringIO):
+    def isatty(self):
+        return True
+
+
 class Resume(unittest.TestCase):
     def test_reservation_survives_interrupt(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -76,7 +81,7 @@ class Resume(unittest.TestCase):
 
     def test_quote_first_then_go_on_without_paying_twice(self):
         """Without --yes only a quote; cut off, the same command goes on; complete, nothing is left behind."""
-        requests, tokens = [], []
+        requests, tokens, errors = [], [], io.StringIO()
         answers = [({"items": [{"id": "a", "post_id": "1000000000000000"}]}, "next"), KeyboardInterrupt(),
                    ({"items": [{"id": "b", "post_id": "1000000000000000"}]}, None)]
         price = "0.002"
@@ -95,14 +100,19 @@ class Resume(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as folder, patch.object(app, "urlopen", online), \
                 patch.object(app.time, "sleep"), patch.dict("os.environ", {"DATAXAPI_API_KEY": "fake-key-only"}):
-            def execute(*extra):
-                shown = io.StringIO()
-                with patch.object(sys, "argv", ["dy_comments.py", "1000000000000000", "--pages", "2", "--out", folder, *extra]), redirect_stdout(shown), redirect_stderr(shown):
-                    return app.main(), shown.getvalue()
+            def execute(*extra, screen=io.StringIO):
+                shown = screen()
+                errors.seek(0), errors.truncate()
+                with patch.object(sys, "argv", ["dy_comments.py", "1000000000000000", "--pages", "2", "--out", folder, *extra]), redirect_stdout(shown), redirect_stderr(errors):
+                    return app.main(), shown.getvalue() + errors.getvalue()
 
             code, shown = execute()
-            self.assertEqual((code, requests, list(Path(folder).iterdir())), (0, [], []))
-            self.assertIn("--yes", shown)
+            self.assertEqual((code, requests, list(Path(folder).iterdir())), (3, [], []))  # a job must notice
+            self.assertIn("没有开始取：同意报价请加 --yes\n", errors.getvalue())
+            with patch.object(sys, "stdin", Terminal()), patch("builtins.input", return_value="") as asked:
+                self.assertEqual((execute(screen=Terminal)[0], requests), (0, []))  # asked, and said no
+                asked.assert_called_once()
+            self.assertEqual(execute("--dry-run")[0], 0)
             code, shown = execute("--yes")
             self.assertEqual((code, len(requests)), (1, 2))
             self.assertIn("停在第 2 页评论，要的是前 2 页", shown)

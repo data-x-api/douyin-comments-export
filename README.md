@@ -27,7 +27,7 @@ python3 dy_comments.py <链接1> <链接2> <链接3> --pages 10 --replies --json
 python3 dy_comments.py --file videos.txt --all --max-spend 2                             # 一行一条视频，每条拉到最后一页
 ```
 
-每次都先报最多花多少，输入 `y` 才开始；交给 AI 或定时任务跑的，报价后加 `--yes`。
+每次都先报最多花多少，输入 `y` 才开始；交给 AI 或定时任务跑的，报价后加 `--yes`。2026-12-26 起，脚本和定时任务里要加 `--yes`，没加的只报价、不花钱，退出码是 3。
 
 还没有 Key 也可以先跑：脚本只打印这次要拉几页、最多花多少、真实输出长什么样、去哪领 Key，不调用收费接口。拿到 Key 后 `cp .env.example .env` 填进去（或 `export DATAXAPI_API_KEY=...`），再跑同一条命令。
 
@@ -141,7 +141,7 @@ git clone https://github.com/data-x-api/douyin-comments-export && cd douyin-comm
 python3 dy_comments.py "https://www.douyin.com/video/<id>" "<another link>" --pages 10 --replies --json
 ```
 
-With uv there is nothing to download: `uvx douyin-comments-export https://www.douyin.com/video/7719835639939894554`, or `pipx install douyin-comments-export`. It first prints the most the run can cost and starts once you type `y` or add `--yes`. If it stops halfway, run the same command again: it goes on from there and does not charge for the same page twice. For keywords across several platforms at once, use [social-media-export](https://github.com/data-x-api/social-media-export); this one keeps IP regions and which comment each reply answers. Without a key it prints how many pages it would fetch, the most it could cost and where to get a key, and calls nothing. Columns: video ID, `comment`/`reply`, ID, what it replies to, time (Beijing and UTC), commenter name and ID, text, likes, reply count, IP region. [Try it in the browser, no install](https://dataxapi.com/tools/douyin-comment-export/?ref=gh-douyin-comments-export) · [Get a key (free trial)](https://dataxapi.com/signin/?ref=gh-douyin-comments-export&button=gh-douyin-comments-export) · [Endpoint docs](https://dataxapi.com/apis/douyin/videos/comments/list/?ref=gh-douyin-comments-export)
+With uv there is nothing to download: `uvx douyin-comments-export https://www.douyin.com/video/7719835639939894554`, or `pipx install douyin-comments-export`. It first prints the most the run can cost and starts once you type `y` or add `--yes`. From 26 December 2026, scripts and scheduled jobs need `--yes`: without it they only quote, spend nothing and exit with 3. If it stops halfway, run the same command again: it goes on from there and does not charge for the same page twice. For keywords across several platforms at once, use [social-media-export](https://github.com/data-x-api/social-media-export); this one keeps IP regions and which comment each reply answers. Without a key it prints how many pages it would fetch, the most it could cost and where to get a key, and calls nothing. Columns: video ID, `comment`/`reply`, ID, what it replies to, time (Beijing and UTC), commenter name and ID, text, likes, reply count, IP region. [Try it in the browser, no install](https://dataxapi.com/tools/douyin-comment-export/?ref=gh-douyin-comments-export) · [Get a key (free trial)](https://dataxapi.com/signin/?ref=gh-douyin-comments-export&button=gh-douyin-comments-export) · [Endpoint docs](https://dataxapi.com/apis/douyin/videos/comments/list/?ref=gh-douyin-comments-export)
 
 ## 说明
 

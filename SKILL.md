@@ -26,7 +26,7 @@ Every call sends `X-Source: gh-douyin-comments-export`, an `Idempotency-Key` and
 ## Steps
 
 1. Key: `DATAXAPI_API_KEY` in the environment, or a `.env` in the current folder or next to the script (copy `.env.example`). Without one, run the command anyway: it prints the plan, the most it can cost and the sign-up link, and calls nothing. Give the user that link (https://dataxapi.com/zh/signin/?ref=gh-douyin-comments-export&button=gh-douyin-comments-export). Never invent a key or ask the user to paste it into the chat.
-2. Say the most the run can cost before running it: videos × pages × price, plus replies if asked. `python3 dy_comments.py <videos> --dry-run` prints it. Without `--yes` the script only quotes: add `--yes` once the user has agreed to the amount.
+2. Say the most the run can cost before running it: videos × pages × price, plus replies if asked. `python3 dy_comments.py <videos> --dry-run` prints it. Without `--yes` the script only quotes and exits with 3: add `--yes` once the user has agreed to the amount.
 3. Run one of (with `--yes` after the user agrees):
    - `python3 dy_comments.py "<link, share text or ID>"` (default 5 pages, about 100 comments)
    - `python3 dy_comments.py "<link 1>" "<link 2>" --pages N --replies --json`

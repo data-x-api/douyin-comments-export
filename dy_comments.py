@@ -429,17 +429,18 @@ def videos_from(args, parser) -> list[dict]:
     return found
 
 
-def agreed(yes: bool) -> bool:
-    """报价在前，本人同意了才花钱。"""
+def consent(yes: bool) -> int | None:
+    """报价在前，本人同意了才花钱。同意返回 None，否则返回退出码：本人说不取是 0，没有终端可问是 3。"""
     if yes:
-        return True
+        return None
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        print("以上只是报价，没有花钱。同意的话，同一条命令加上 --yes 再跑。")
-        return False
+        print("没有开始取：同意报价请加 --yes", file=sys.stderr)  # 定时任务里没加的，要能看出来
+        return 3
     try:
-        return input("开始吗？输入 y 开始，直接回车不取：").strip().lower() in ("y", "yes", "是", "好")
+        said = input("开始吗？输入 y 开始，直接回车不取：").strip().lower()
     except (EOFError, KeyboardInterrupt):
-        return False
+        return 0
+    return None if said in ("y", "yes", "是", "好") else 0
 
 
 def main() -> int:
@@ -478,8 +479,11 @@ def main() -> int:
     if not key:
         without_key(prices[COMMENTS])
         return 0
-    if args.dry_run or not agreed(args.yes):
+    if args.dry_run:
         return 0
+    code = consent(args.yes)
+    if code is not None:
+        return code
 
     try:
         api = Api(key, Journal(args.out, [SOURCE, inputs], args.max_spend, pages_file.name), prices)
