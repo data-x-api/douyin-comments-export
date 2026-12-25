@@ -4,3 +4,5 @@ __pycache__/
 .DS_Store
 out/
 .pages.sqlite3*
+.unfinished-*
+dist/

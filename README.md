@@ -2,6 +2,10 @@
 
 抖音视频评论批量导出：把一条或多条视频链接（App 里复制的分享口令原样粘贴也行）交给 `dy_comments.py`，评论（加 `--replies` 连楼中楼回复一起）存成 Excel 能直接打开的 CSV，带评论者 IP 属地，要的话再存一份 JSON。**不用登录抖音，不用 Cookie，不用开浏览器**，一个 Python 文件、只用标准库。按页付费：一页最多 20 条，每页 $0.002（2026-12-16 的价目，脚本每次运行前会读现价），**导出 1,000 条评论大约 $0.10**；出错和超时不收费。数据来自 [DataXAPI](https://dataxapi.com/zh/?ref=gh-douyin-comments-export) 的接口。
 
+**Export Douyin (TikTok China) video comments and replies to CSV.** No Douyin login, no cookies, about $0.10 per 1,000 comments. [English guide](#english)
+
+要 IP 属地、楼中楼回复和它回的是哪一条，用这个；要按关键词一次取好几个平台的帖子和评论，用 [social-media-export](https://github.com/data-x-api/social-media-export)。
+
 [不装也能用：网页版免费试导](https://dataxapi.com/zh/tools/douyin-comment-export/?ref=gh-douyin-comments-export) · [注册领 Key（可免费试用）](https://dataxapi.com/zh/signin/?ref=gh-douyin-comments-export&button=gh-douyin-comments-export) · [评论接口说明](https://dataxapi.com/zh/apis/douyin/videos/comments/list/?ref=gh-douyin-comments-export) · [回复接口说明](https://dataxapi.com/zh/apis/douyin/comments/replies/list/?ref=gh-douyin-comments-export) · [English](#english)
 
 ## 安装
@@ -12,6 +16,8 @@ npx skills add data-x-api/douyin-comments-export      # 装成 AI 助手的技�
 git clone https://github.com/data-x-api/douyin-comments-export && cd douyin-comments-export
 ```
 
+不想下载代码，装了 [uv](https://docs.astral.sh/uv/) 的直接 `uvx douyin-comments-export https://www.douyin.com/video/7719835639939894554`，也可以 `pipx install douyin-comments-export`，参数都一样，`.env` 放在当前文件夹。
+
 ## 用法
 
 ```bash
@@ -21,37 +27,37 @@ python3 dy_comments.py <链接1> <链接2> <链接3> --pages 10 --replies --json
 python3 dy_comments.py --file videos.txt --all --max-spend 2                             # 一行一条视频，每条拉到最后一页
 ```
 
+每次都先报最多花多少，输入 `y` 才开始；交给 AI 或定时任务跑的，报价后加 `--yes`。
+
 还没有 Key 也可以先跑：脚本只打印这次要拉几页、最多花多少、真实输出长什么样、去哪领 Key，不调用收费接口。拿到 Key 后 `cp .env.example .env` 填进去（或 `export DATAXAPI_API_KEY=...`），再跑同一条命令。
 
 视频链接、带 `modal_id` 的网页链接、v.douyin.com 短链接、整段分享口令、一串数字的视频编号都行。想先拿到一个博主所有视频的链接，用姊妹仓库 [douyin-user-videos-export](https://github.com/data-x-api/douyin-user-videos-export)。
 
 ## 真实运行
 
-2026 年 12 月 16 日，用 DataXAPI 的 Key 一次导出两条视频的评论和回复：
+2026 年 12 月 25 日，用 DataXAPI 的 Key 一次导出两条视频的评论和回复：
 
 ```text
-$ python3 dy_comments.py https://www.douyin.com/video/7719823223172517163 7719835639939894554 --pages 2 --replies --json --max-spend 0.12
+$ python3 dy_comments.py https://www.douyin.com/video/7719823223172517163 7719835639939894554 --pages 2 --replies --json --max-spend 0.12 --yes
+现价：评论每页 $0.002，回复每页 $0.002（刚从公开价目读到；出错和超时不收费）
+  7719823223172517163：评论 2 页（一页最多 20 条），最多 $0.004
+  7719835639939894554：评论 2 页（一页最多 20 条），最多 $0.004
+  2 条视频，评论合计最多 $0.008
+  另加回复：每条有回复的评论再拉最多 1 页，每页 $0.002；拿到评论才知道有几条有回复
+这次最多花 $0.12（--max-spend $0.12，到了就停）。
 [1/2] 7719823223172517163
   评论第 1 页：20 条，扣费 $0.002
-    回复 7719824230079169321：1 条
-    回复 7719824897534985001：1 条
-    回复 7719825002091496229：1 条
-    回复 7719824074780787515：1 条
   评论第 2 页：20 条，扣费 $0.002
   评论 40 条，回复 4 条，存到 out/7719823223172517163.csv, out/7719823223172517163.json
 [2/2] 7719835639939894554
   评论第 1 页：20 条，扣费 $0.002
-    回复 7719837135116911379：4 条
-    回复 7719836767885034277：3 条
-    回复 7719836134235636514：4 条
   评论第 2 页：20 条，扣费 $0.002
-    回复 7719837646012711680：1 条
-    回复 7719837347839525690：1 条
-  评论 40 条，回复 13 条，存到 out/7719835639939894554.csv, out/7719835639939894554.json
-调用 13 次，共扣费 $0.026。出错和超时不收费。
+  评论 40 条，回复 7 条，存到 out/7719835639939894554.csv, out/7719835639939894554.json
+调用 12 次，共扣费 $0.024。出错和超时不收费。
+2 条视频后面还有评论，这次按要的页数取到这里：7719823223172517163、7719835639939894554。要更多就调大 --pages，或加 --all。
 ```
 
-两条视频的 CSV 在 [examples/](examples/)（评论者名字和编号已替换）。其中几行：
+两条视频 12 月 16 日导出的 CSV 在 [examples/](examples/)（评论者名字和编号已替换）。其中几行：
 
 | type | published_at_beijing | text | likes | replies | ip_location |
 |---|---|---|---:|---:|---|
@@ -85,7 +91,7 @@ $ python3 dy_comments.py https://www.douyin.com/video/7719823223172517163 771983
 
 2026-12-16 两个接口都是每页 $0.002（[现价](https://dataxapi.com/prices.json?ref=gh-douyin-comments-export)，脚本运行前也会读一次）：**1,000 条评论约 50 页，大约 $0.10**；10 条视频各拉 5 页约 1,000 条，同样大约 $0.10。带回复时，回复另按页算，拿到评论才知道有几条有回复。
 
-花费上限：每次调用带 `X-Max-Price`，比现价贵就不调；整次运行不超过 `--max-spend`（默认 $0.50），到了就停，已拿到的照样存下。出错和超时不收费；同一页重试带同一个 `Idempotency-Key`，不会扣两次。
+花费上限：每次调用带 `X-Max-Price`，比现价贵就不调；整次运行不超过 `--max-spend`（默认 $0.50），到了就停，已拿到的照样存下，写明停在第几页、还差哪几个，退出码是 1。Key 只发给 `api.dataxapi.com`。出错和超时不收费；同一页重试带同一个 `Idempotency-Key`，不会扣两次。
 
 ## 参数
 
@@ -100,7 +106,9 @@ $ python3 dy_comments.py https://www.douyin.com/video/7719823223172517163 771983
 | `--max-spend` | 0.50 | 整次运行最多花多少美元 |
 | `--json` | 关 | 另存一份 JSON |
 | `--out` | `out` | 输出目录 |
+| `--yes` | 关 | 同意报价，直接开始取 |
 | `--dry-run` | 关 | 有 Key 也只看计划和花费 |
+| `--resume` | 关 | 一批数据分几次取，见[中断后从哪一页接着导](#中断后从哪一页接着导) |
 
 ## 在 AI 助手里用
 
@@ -133,7 +141,7 @@ git clone https://github.com/data-x-api/douyin-comments-export && cd douyin-comm
 python3 dy_comments.py "https://www.douyin.com/video/<id>" "<another link>" --pages 10 --replies --json
 ```
 
-Without a key it prints how many pages it would fetch, the most it could cost and where to get a key, and calls nothing. Columns: video ID, `comment`/`reply`, ID, what it replies to, time (Beijing and UTC), commenter name and ID, text, likes, reply count, IP region. [Try it in the browser, no install](https://dataxapi.com/tools/douyin-comment-export/?ref=gh-douyin-comments-export) · [Get a key (free trial)](https://dataxapi.com/signin/?ref=gh-douyin-comments-export&button=gh-douyin-comments-export) · [Endpoint docs](https://dataxapi.com/apis/douyin/videos/comments/list/?ref=gh-douyin-comments-export)
+With uv there is nothing to download: `uvx douyin-comments-export https://www.douyin.com/video/7719835639939894554`, or `pipx install douyin-comments-export`. It first prints the most the run can cost and starts once you type `y` or add `--yes`. If it stops halfway, run the same command again: it goes on from there and does not charge for the same page twice. For keywords across several platforms at once, use [social-media-export](https://github.com/data-x-api/social-media-export); this one keeps IP regions and which comment each reply answers. Without a key it prints how many pages it would fetch, the most it could cost and where to get a key, and calls nothing. Columns: video ID, `comment`/`reply`, ID, what it replies to, time (Beijing and UTC), commenter name and ID, text, likes, reply count, IP region. [Try it in the browser, no install](https://dataxapi.com/tools/douyin-comment-export/?ref=gh-douyin-comments-export) · [Get a key (free trial)](https://dataxapi.com/signin/?ref=gh-douyin-comments-export&button=gh-douyin-comments-export) · [Endpoint docs](https://dataxapi.com/apis/douyin/videos/comments/list/?ref=gh-douyin-comments-export)
 
 ## 说明
 
@@ -142,8 +150,12 @@ Without a key it prints how many pages it would fetch, the most it could cost an
 
 ## 中断后从哪一页接着导
 
+同一条命令再跑一次就行：23 小时内，已经取到的页直接用，不再收费，从停下的那一页接着取；取完后留底自动删掉，下次跑是重新取。
+
+想把一批数据分几次取，或以后还想往后多取几页：
+
 ```sh
-python3 dy_comments.py 7694940173372575014 --pages 2 --replies --max-spend 0.02 --out out/batch1 --resume
+python3 dy_comments.py 7694940173372575014 --pages 2 --replies --max-spend 0.05 --out out/batch1 --resume
 ```
 
-从第一次就加 `--resume`，中途停了用同一把 Key、同样的输入和目录再跑。已成功的页从本地读，按编号去重后重建 CSV。想继续取，调大页数或 `--max-spend`，它是整个目录累计的美元上限，包含未确认请求的预留。请求中断后 23 小时内沿用原请求标识。游标失效时保留旧目录，另开目录从头取，两批之间排序可能变化。目录里有原始页和游标，请保密，同一时间只跑一个进程。
+从第一次就加 `--resume`，以后用同一把 Key、同样的输入和目录再跑。已成功的页从本地读，按编号去重后重建 CSV。想继续取，调大页数或 `--max-spend`，它是整个目录累计的美元上限，包含未确认请求的预留。请求中断后 23 小时内沿用原请求标识。游标失效时保留旧目录，另开目录从头取，两批之间排序可能变化。目录里有原始页和游标，请保密，同一时间只跑一个进程。

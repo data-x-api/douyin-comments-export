@@ -47,7 +47,7 @@ class Resume(unittest.TestCase):
                 patch.object(app.time, "sleep"), patch.dict("os.environ", {"DATAXAPI_API_KEY": "fake-key-only"}), \
                 redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             def execute(limit):
-                args = ["dy_comments.py", "1000000000000000", "--replies", "--reply-pages", "2", "--resume", "--out", folder, "--max-spend", limit]
+                args = ["dy_comments.py", "1000000000000000", "--replies", "--reply-pages", "2", "--resume", "--yes", "--out", folder, "--max-spend", limit]
                 with patch.object(sys, "argv", args):
                     return app.main()
 
@@ -73,3 +73,40 @@ class Resume(unittest.TestCase):
             with self.assertRaises(app.Stop):
                 resumed.start("list", {}, Decimal(".02"))
             resumed.db.close()
+
+    def test_quote_first_then_go_on_without_paying_twice(self):
+        """Without --yes only a quote; cut off, the same command goes on; complete, nothing is left behind."""
+        requests, tokens = [], []
+        answers = [({"items": [{"id": "a", "post_id": "1000000000000000"}]}, "next"), KeyboardInterrupt(),
+                   ({"items": [{"id": "b", "post_id": "1000000000000000"}]}, None)]
+        price = "0.002"
+
+        def online(request, timeout):
+            if "/catalog/" in request.full_url:
+                return io.BytesIO(json.dumps({"data": {"capability": {"pricing": {"price": price}}}}).encode())
+            requests.append(request.full_url)
+            tokens.append(request.get_header("Idempotency-key"))
+            answer = answers.pop(0)
+            if isinstance(answer, BaseException):
+                raise answer
+            data, cursor = answer
+            return io.BytesIO(json.dumps({"data": data, "page": {"has_more": bool(cursor), "next_cursor": cursor},
+                                          "meta": {"billing": {"amount": price}}}).encode())
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(app, "urlopen", online), \
+                patch.object(app.time, "sleep"), patch.dict("os.environ", {"DATAXAPI_API_KEY": "fake-key-only"}):
+            def execute(*extra):
+                shown = io.StringIO()
+                with patch.object(sys, "argv", ["dy_comments.py", "1000000000000000", "--pages", "2", "--out", folder, *extra]), redirect_stdout(shown), redirect_stderr(shown):
+                    return app.main(), shown.getvalue()
+
+            code, shown = execute()
+            self.assertEqual((code, requests, list(Path(folder).iterdir())), (0, [], []))
+            self.assertIn("--yes", shown)
+            code, shown = execute("--yes")
+            self.assertEqual((code, len(requests)), (1, 2))
+            self.assertIn("停在第 2 页评论，要的是前 2 页", shown)
+            code, shown = execute("--yes")
+            self.assertEqual((code, len(requests)), (0, 3), shown)
+            self.assertEqual(tokens[1], tokens[2])  # the call that was cut off keeps its number
+            self.assertEqual(list(Path(folder).glob(".*")), [])

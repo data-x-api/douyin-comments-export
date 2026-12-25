@@ -1,0 +1,79 @@
+# The PyPI package: the same file as in this folder, with a command of its own.
+[build-system]
+requires = ["hatchling>=1.27", "hatch-fancy-pypi-readme>=24.1"]
+build-backend = "hatchling.build"
+
+[project]
+name = "douyin-comments-export"
+version = "1.0.0"
+description = "抖音评论导出：视频链接或分享口令一键导出评论和楼中楼回复到 CSV/Excel，不用登录抖音，1,000 条约 $0.10。Export Douyin (TikTok China) comments and replies to CSV, no login, about $0.10 per 1,000."
+dynamic = ["readme"]
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "DataXAPI (Aurevant LLC)", email = "support@dataxapi.com" }]
+keywords = ["抖音评论导出", "抖音评论批量导出", "抖音评论采集", "楼中楼", "douyin", "douyin comments", "douyin comment scraper", "douyin comment export", "tiktok china", "comments to csv", "dataxapi"]
+requires-python = ">=3.9"
+# Standard library only.
+dependencies = []
+classifiers = [
+  "Environment :: Console",
+  "Natural Language :: Chinese (Simplified)",
+  "Natural Language :: English",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3 :: Only",
+]
+
+[project.scripts]
+douyin-comments-export = "douyin_comments_export:main"
+
+[project.urls]
+Homepage = "https://dataxapi.com/zh/tools/douyin-comment-export/?ref=pypi-douyin-comments-export"
+Documentation = "https://dataxapi.com/zh/apis/douyin/videos/comments/list/?ref=pypi-douyin-comments-export"
+Source = "https://github.com/data-x-api/douyin-comments-export"
+Issues = "https://github.com/data-x-api/douyin-comments-export/issues"
+Pricing = "https://dataxapi.com/pricing/?ref=pypi-douyin-comments-export"
+
+[tool.hatch.build.targets.sdist]
+only-include = ["LICENSE", "README.md", "dy_comments.py"]
+
+[tool.hatch.build.targets.wheel]
+bypass-selection = true
+
+[tool.hatch.build.targets.wheel.force-include]
+"dy_comments.py" = "douyin_comments_export/__init__.py"
+
+# The page on PyPI is the README with the installed command in place of the file, and links that work from there.
+# Prices outside code go into code: PyPI sets what stands between two dollar signs as a formula.
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+content-type = "text/markdown"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.fragments]]
+path = "README.md"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\]\(#([^)\s]+)\)'
+replacement = '](https://github.com/data-x-api/douyin-comments-export#\1)'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\]\((?!https?://|mailto:)([^)\s]+)\)'
+replacement = '](https://github.com/data-x-api/douyin-comments-export/blob/main/\1)'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\b(ref|button|ch)=gh-douyin-comments-export'
+replacement = '\1=pypi-douyin-comments-export'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = 'git clone https://github\.com/data-x-api/douyin-comments-export(?:\.git)?(?: && |\n)cd douyin-comments-export'
+replacement = 'pipx install douyin-comments-export'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '(python3 |(?<=`))dy_comments\.py'
+replacement = 'douyin-comments-export'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = 'cp \.env\.example \.env'
+replacement = 'echo "DATAXAPI_API_KEY=dx_..." >> .env'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '(?ms)(\$\d(?:[\d.,]*\d)?)(?=[^`\n]*(?:`[^`\n]*`[^`\n]*)*$)(?=(?:(?!```).)*(?:```(?:(?!```).)*```(?:(?!```).)*)*\Z)'
+replacement = '`\1`'
